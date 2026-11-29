@@ -141,16 +141,24 @@ cd backend
 ## Architecture
 
 ```
-┌─────────────────────┐     HTTP/JSON      ┌──────────────────────┐
-│  React + TypeScript │ ◄────────────────► │  FastAPI + SQLAlchemy│
-│  Vite · Leaflet     │                    │  SQLite (→ Postgres) │
-│  react-leaflet      │                    │                      │
-│  -cluster           │                    │  ┌────────────────┐  │
-└─────────────────────┘                    │  │ IBM Granite    │  │
-                                           │  │ (watsonx.ai /  │  │
-                                           │  │  Ollama local) │  │
-                                           │  └────────────────┘  │
-                                           └──────────────────────┘
+┌──────────────────────┐   HTTP/JSON   ┌──────────────────────────────────────────┐
+│ React + TypeScript   │ ◄───────────► │ FastAPI + SQLAlchemy · SQLite (→ Postgres)│
+│ Vite · Leaflet       │               │                                          │
+│ react-leaflet-cluster│               │  Triage pipeline                         │
+└──────────────────────┘               │   1. Keyword emergency rules (911 first) │
+                                       │   2. IBM Granite on watsonx.ai           │
+                                       │      · granite-3-3-8b-instruct (text)    │
+                                       │      · granite-vision-3-2-2b (photos)    │
+                                       │      · Ollama local → keyword fallback   │
+                                       │   3. Granite Guardian screens text       │
+                                       │   4. Policy rule match → citation + SLA  │
+                                       └───────────────────▲──────────────────────┘
+                                                           │ policy_index.json
+                                       ┌───────────────────┴──────────────────────┐
+                                       │ Docling (offline ingest)                 │
+                                       │ city service-standards PDF/DOCX/HTML     │
+                                       │ → section, issue, agency, target hours   │
+                                       └──────────────────────────────────────────┘
 ```
 
 ## Feature map
@@ -159,21 +167,47 @@ cd backend
 |---|---|
 | 1 | FastAPI + SQLite backend · React + TypeScript frontend |
 | 2 | Mobile-first report form: camera capture, geolocation, pin-drop map |
-| 3 | AI triage: Granite (watsonx/Ollama) → keyword fallback → 100% accuracy on labelled set |
-| 4 | Emergency detection: keyword rules + AI, call-911 overlay, safety reports held for review |
-| 5 | Simulated agency dashboards: per-agency inbox, status workflow, before/after photos |
-| 6 | Duplicate merging: same category + 50 m + text similarity → supporter count |
-| 7 | Area alerts: anonymous subscribe, fanout on review, mark-seen |
-| 8 | After-photo verification: AI comparison, reporter dispute flow |
-| 9 | Privacy: EXIF stripping, face/plate blurring (OpenCV optional) |
-| 10 | Evaluation script: 60 samples, confusion matrix, macro F1, `--compare` / `--model-only` |
-| 11 | JWT authentication: `agency_staff` / `dispatcher` / `admin` RBAC |
-| 12 | CORS allowlist (env-driven), location fuzzing ±100 m for public callers |
-| 13 | Pagination + geospatial bbox filter on `GET /reports` |
-| 14 | Magic-byte file validation · rate limiting (10 reports/hour/IP) |
-| 15 | Audit log: every triage, review, status change, dispute, support — with actor username |
-| 16 | **Public Accountability Dashboard**: resolution rate, response time, SLA compliance, overdue backlog, agency trends, neighbourhood heat map |
+| 3 | AI triage: IBM Granite on watsonx.ai (Ollama local option) with keyword-rule fallback; keyword baseline scores 100% on the 60-sample labelled set — run `eval_triage.py --compare` for model results |
+| 4 | **Granite Vision**: photo-aware triage and before/after repair check |
+| 5 | **Granite Guardian**: screens report text for harmful or identifying content; flagged reports are held for human review |
+| 6 | **Policy-grounded routing (Docling)**: city service standards → structured rules; every report cites its policy section and gets that section's response target |
+| 7 | Emergency detection: keyword rules + AI, call-911 overlay, safety reports held for review |
+| 8 | Agency dashboard with sign-in: per-agency inbox, status workflow, held-for-review queue, before/after photos |
+| 9 | Duplicate merging: same category + 50 m + text similarity → supporter count |
+| 10 | Area alerts: anonymous subscribe, fanout on review, mark-seen |
+| 11 | After-photo verification: AI comparison, reporter dispute flow, community verification |
+| 12 | Privacy: EXIF stripping, face/plate blurring (OpenCV optional) |
+| 13 | Evaluation script: 60 samples, confusion matrix, macro F1, `--compare` / `--model-only` |
+| 14 | JWT authentication: `agency_staff` / `dispatcher` / `admin` RBAC |
+| 15 | CORS allowlist (env-driven), location fuzzing ±100 m for public callers |
+| 16 | Pagination + geospatial bbox filter on `GET /reports` |
+| 17 | Magic-byte file validation · rate limiting (10 reports/hour/IP) |
+| 18 | Audit log: every triage, review, status change, dispute, support — with actor username |
+| 19 | AI priority scoring: urgency, community support, overdue pressure against the policy target, accessibility, recurrence |
+| 20 | **Public Accountability Dashboard**: resolution rate, response time, SLA compliance, overdue backlog, agency trends, neighbourhood heat map |
+| 21 | **Civic Impact Dashboard**: open vs resolved, priority distribution, per-agency performance, trends, community verification |
+
+## Demo accounts
+
+Created by `seed_data.py` for local demos (password `civic-demo` for all). Sign in on the Agency Dashboard.
+
+| Username | Role | Sees |
+|---|---|---|
+| `dispatcher` | dispatcher | All inboxes + Held for Review queue |
+| `admin` | admin | Everything |
+| `waste_staff` | agency_staff | Waste Disposal inbox |
+| `works_staff` | agency_staff | Public Works inbox |
+| `utility_staff` | agency_staff | Electric Utility inbox |
+| `police_staff` | agency_staff | Police inbox |
+
+## Built with
+
+- **IBM Bob** — primary development tool
+- **IBM Granite** on watsonx.ai — triage (Granite 3.3 Instruct), photos (Granite Vision), content screening (Granite Guardian)
+- **Docling** — turns city policy documents into structured routing rules
+- Claude Code — demo seed data and bug fixes
+- FastAPI, SQLAlchemy, React, Vite, Leaflet / OpenStreetMap
 
 ---
 
-*Built for the CivicRelay hackathon with IBM watsonx Granite.*
+*Built for the IBM AI Builders Challenge — North America (AI for Good).*
