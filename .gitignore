@@ -1,0 +1,15 @@
+# Python
+backend/.venv/
+backend/**/__pycache__/
+backend/civic_relay.db
+backend/test_civic.db
+backend/uploads/
+*.pyc
+.env
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# macOS
+.DS_Store
