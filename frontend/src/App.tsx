@@ -3,6 +3,7 @@ import ReportPage from './pages/ReportPage';
 import MapPage from './pages/MapPage';
 import AgencyDashboard from './pages/AgencyDashboard';
 import AlertsPage from './pages/AlertsPage';
+import AccountabilityPage from './pages/AccountabilityPage';
 import './App.css';
 
 export default function App() {
@@ -13,6 +14,7 @@ export default function App() {
         <div className="nav-links">
           <NavLink to="/" end>Map</NavLink>
           <NavLink to="/report">Report Issue</NavLink>
+          <NavLink to="/accountability">Accountability</NavLink>
           <NavLink to="/agency">Agency Dashboard</NavLink>
           <NavLink to="/alerts">My Alerts</NavLink>
         </div>
@@ -21,6 +23,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<MapPage />} />
           <Route path="/report" element={<ReportPage />} />
+          <Route path="/accountability" element={<AccountabilityPage />} />
           <Route path="/agency" element={<AgencyDashboard />} />
           <Route path="/alerts" element={<AlertsPage />} />
         </Routes>

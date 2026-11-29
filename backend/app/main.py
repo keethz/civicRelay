@@ -31,6 +31,7 @@ from app.auth import (
     hash_password, verify_password, create_access_token,
     get_current_user, require_role,
 )
+from app.accountability import router as accountability_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -100,9 +101,10 @@ app.add_middleware(
 @app.on_event("startup")
 def on_startup():
     init_db()
-    # Mount uploads directory after DB init (directory must exist first)
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+
+app.include_router(accountability_router)
 
 
 # ── Audit helper ───────────────────────────────────────────────────────────────

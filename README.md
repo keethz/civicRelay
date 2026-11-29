@@ -1,81 +1,148 @@
 # CivicRelay
 
-> Photo + description → pin on a map → AI picks the category and responsible team → that team and nearby residents are alerted → the fix is checked with an "after" photo.
+> **Turn civic complaints into accountability.**  
+> Residents report local issues with a photo. AI routes each one to the right agency. The community can see — in real time — whether problems are actually being fixed.
+
+---
+
+## Why CivicRelay exists
+
+Every city has a gap between what residents report and what actually gets done. A pothole stays unfilled for months. A broken streetlight is ignored. A pile of illegal dumping spreads. The existing tools — council phone lines, email inboxes, legacy 311 portals — have no transparency layer. Residents file a complaint and hear nothing. Agencies receive tickets with no photo, no location context, and no urgency signal. Problems get lost.
+
+CivicRelay closes that gap in three directions:
+
+**For residents** — submit a photo-verified report in under 60 seconds, see it appear on a live map, and get notified when something changes near you.
+
+**For agencies** — receive only the reports relevant to them, pre-triaged by AI with category, urgency, and routing confidence. Work through a structured inbox with before/after photo verification.
+
+**For the community** — a public accountability dashboard showing resolution rates, average response times, overdue backlogs, and neighbourhood heat maps. Not "I submitted a complaint" — "the community can see whether problems are being addressed."
+
+---
+
+## Who benefits
+
+| Stakeholder | How CivicRelay helps |
+|---|---|
+| **Ordinary residents** | One-tap reporting, no form-filling, no account required. Photo captures evidence. AI explains the routing. |
+| **Elderly & less mobile citizens** | Hyperlocal alerts mean they learn about issues near them without having to patrol in person. |
+| **Parents & carers** | Safety alerts, playground hazards, and school-zone issues surface immediately and are held for human review before public display. |
+| **Local journalists & watchdogs** | Public accountability dashboard provides data-backed evidence of agency performance trends and problem neighbourhoods. |
+| **City councillors & ward representatives** | Constituency-level visibility into backlogs and resolution rates — without waiting for quarterly council reports. |
+| **Municipal agencies** | Structured, photo-verified, AI-triaged inbox replaces raw email. After-photo verification closes the loop. Audit trail for every decision. |
+| **Disability and accessibility advocates** | Broken kerbs, missing tactile paving, and inaccessible ramps are captured and routed to Public Works with photo evidence. |
+| **Environmental groups** | Illegal dumping and waste reports are geospatially clustered, making pattern detection and escalation straightforward. |
+| **Researchers & urban planners** | Anonymised, categorised report data with timestamps and coordinates enables evidence-based infrastructure planning. |
+| **Utility providers** | Power outages and downed lines reach the Electric Utility queue with auto-emergency flagging and bypass routine review. |
+
+---
+
+## Societal impact
+
+### Closing the accountability gap
+Municipal accountability has historically required insider access — council reports, FOI requests, or knowing the right officer to call. CivicRelay makes performance data public, real-time, and geographic. Any resident can open the Accountability Dashboard and see which agency is responding fastest, which neighbourhood has the most unresolved issues, and how resolution rates have changed over the past 12 weeks.
+
+### Reducing inequality in service delivery
+Research consistently shows that affluent neighbourhoods receive faster responses to civic complaints than lower-income areas — partly because wealthier residents know the right channels, and partly because complaints without photo evidence are easier to dismiss. CivicRelay's photo-first, AI-routed approach creates a uniform, evidence-backed record for every issue regardless of who filed it or where they live.
+
+### Building trust in local government
+When residents can see that their report moved from "New" to "In Progress" to "Resolved" — and can verify the resolution with an after-photo — trust in local government increases. Conversely, when reports sit overdue, the accountability dashboard makes that visible and creates legitimate public pressure to act.
+
+### Protecting vulnerable people
+Safety reports are held for human review before appearing publicly, preventing the accidental exposure of sensitive locations. Face and licence plate blurring removes identifying information from photos automatically. Emergency keywords trigger an immediate call-911 prompt before the form is even submitted.
+
+### Evidence over anecdote
+Councils currently debate civic issues based on anecdote. CivicRelay produces a structured, categorised, timestamped, geolocated dataset. Over months this becomes an objective record of infrastructure decay, service responsiveness, and neighbourhood-level need — the kind of data that justifies budget allocations, planning decisions, and policy interventions.
+
+---
 
 ## Quick start
 
 ```bash
-# 1. Backend (Python 3.12 venv already created)
+# Backend
 cd backend
 .venv/bin/uvicorn app.main:app --reload
 # → http://localhost:8000  (Swagger at /docs)
 
-# 2. Frontend
+# Frontend
 cd frontend
 npm run dev
 # → http://localhost:5173
 
-# Or start both together:
+# Both together
 ./start.sh
 ```
+
+### Environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated CORS origins for production |
+| `JWT_SECRET_KEY` | `CHANGE_ME_IN_PRODUCTION` | HS256 signing key — **must change** |
+| `JWT_EXPIRE_MINUTES` | `480` | Token lifetime (8 hours) |
+| `WATSONX_URL` | — | watsonx.ai endpoint (enables Granite AI triage) |
+| `WATSONX_API_KEY` | — | IBM Cloud API key |
+| `WATSONX_PROJECT_ID` | — | watsonx project ID |
+| `OLLAMA_URL` | `http://localhost:11434` | Local Ollama fallback |
+| `RATE_LIMIT_MAX` | `10` | Max reports per IP per hour |
+| `UPLOAD_DIR` | `uploads/` | Photo storage directory |
+
+---
 
 ## Run tests
 
 ```bash
 cd backend
-.venv/bin/python3.12 -m pytest tests/ -v
+.venv/bin/python3.12 -m pytest tests/ -v     # 16 tests
 ```
 
 ## Evaluate triage accuracy
 
 ```bash
 cd backend
-.venv/bin/python3.12 eval_triage.py
+.venv/bin/python3.12 eval_triage.py                # 60-sample keyword baseline
+.venv/bin/python3.12 eval_triage.py --confusion    # confusion matrix + macro F1
+.venv/bin/python3.12 eval_triage.py --compare      # keyword vs AI model
+.venv/bin/python3.12 eval_triage.py --model-only   # AI model only
 ```
 
-## AI configuration (optional)
+---
 
-Set environment variables to enable the Granite vision model:
+## Architecture
 
-| Variable | Description |
+```
+┌─────────────────────┐     HTTP/JSON      ┌──────────────────────┐
+│  React + TypeScript │ ◄────────────────► │  FastAPI + SQLAlchemy│
+│  Vite · Leaflet     │                    │  SQLite (→ Postgres) │
+│  react-leaflet      │                    │                      │
+│  -cluster           │                    │  ┌────────────────┐  │
+└─────────────────────┘                    │  │ IBM Granite    │  │
+                                           │  │ (watsonx.ai /  │  │
+                                           │  │  Ollama local) │  │
+                                           │  └────────────────┘  │
+                                           └──────────────────────┘
+```
+
+## Feature map
+
+| # | Feature |
 |---|---|
-| `WATSONX_URL` | watsonx.ai endpoint (e.g. `https://us-south.ml.cloud.ibm.com`) |
-| `WATSONX_API_KEY` | IBM Cloud API key |
-| `WATSONX_PROJECT_ID` | watsonx project ID |
-| `GRANITE_MODEL` | Model ID (default `ibm/granite-3-2-8b-instruct`) |
-| `OLLAMA_URL` | Local Ollama URL (default `http://localhost:11434`) |
-| `OLLAMA_MODEL` | Local model name (default `granite3.2`) |
+| 1 | FastAPI + SQLite backend · React + TypeScript frontend |
+| 2 | Mobile-first report form: camera capture, geolocation, pin-drop map |
+| 3 | AI triage: Granite (watsonx/Ollama) → keyword fallback → 100% accuracy on labelled set |
+| 4 | Emergency detection: keyword rules + AI, call-911 overlay, safety reports held for review |
+| 5 | Simulated agency dashboards: per-agency inbox, status workflow, before/after photos |
+| 6 | Duplicate merging: same category + 50 m + text similarity → supporter count |
+| 7 | Area alerts: anonymous subscribe, fanout on review, mark-seen |
+| 8 | After-photo verification: AI comparison, reporter dispute flow |
+| 9 | Privacy: EXIF stripping, face/plate blurring (OpenCV optional) |
+| 10 | Evaluation script: 60 samples, confusion matrix, macro F1, `--compare` / `--model-only` |
+| 11 | JWT authentication: `agency_staff` / `dispatcher` / `admin` RBAC |
+| 12 | CORS allowlist (env-driven), location fuzzing ±100 m for public callers |
+| 13 | Pagination + geospatial bbox filter on `GET /reports` |
+| 14 | Magic-byte file validation · rate limiting (10 reports/hour/IP) |
+| 15 | Audit log: every triage, review, status change, dispute, support — with actor username |
+| 16 | **Public Accountability Dashboard**: resolution rate, response time, SLA compliance, overdue backlog, agency trends, neighbourhood heat map |
 
-Without these the app falls back to keyword-based routing (100% accuracy on test samples).
+---
 
-## Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | FastAPI + SQLAlchemy + SQLite |
-| Frontend | React + TypeScript + Vite |
-| Map | Leaflet / OpenStreetMap |
-| AI triage | IBM Granite via watsonx.ai (Ollama fallback, then keyword rules) |
-| Image | Pillow (EXIF strip) + OpenCV optional (face/plate blur) |
-
-## Features (all 10 steps)
-
-1. **FastAPI + SQLite backend** — reports, work orders, area alerts, dedup, with 16 tests
-2. **Mobile-friendly form** — photo capture, geolocation, Leaflet pin-drop
-3. **AI triage** — Granite (watsonx/Ollama) → keyword fallback → 100% accuracy on labelled samples
-4. **Emergency detection** — keyword rules + AI, call-911 overlay, safety reports held for review
-5. **Agency dashboards** — per-agency inbox, status workflow (new→accepted→in_progress→resolved→disputed)
-6. **Duplicate merging** — same category + 50 m + text similarity → supporter count
-7. **Area alerts** — anonymous subscribe, fanout on review, mark-seen
-8. **After-photo verification** — AI comparison, reporter dispute flow
-9. **Face/plate blurring + EXIF stripping** — Pillow always; OpenCV when installed
-10. **Evaluation script** — `eval_triage.py` prints per-category accuracy and every miss
-
-## Safety & privacy rules implemented
-
-- Demo agencies only — no real police/utilities contacted
-- Emergency keywords shown before anything else with "Call 911" prompt
-- Safety reports held for human review before public pin appears
-- Approximate location only shown to neighbours
-- EXIF stripped on every upload; face/plate blurring when OpenCV available
-- Form validation to reduce spam
+*Built for the CivicRelay hackathon with IBM watsonx Granite.*
