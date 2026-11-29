@@ -6,8 +6,8 @@ const api = axios.create({ baseURL: '' });
 // ── Reports ────────────────────────────────────────────────────────────────
 
 export async function getReports(params?: { status?: string; agency?: string }): Promise<Report[]> {
-  const { data } = await api.get('/reports', { params });
-  return data;
+  const { data } = await api.get('/reports', { params: { limit: 200, ...params } });
+  return Array.isArray(data) ? data : data.items;
 }
 
 export async function getReport(id: number): Promise<Report> {
