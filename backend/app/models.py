@@ -64,6 +64,11 @@ class Report(Base):
     after_photo_path = Column(String, nullable=True)
     after_check_passed = Column(Boolean, nullable=True)
     after_check_reason = Column(Text, nullable=True)
+    # AI priority scoring (computed after triage)
+    priority_score = Column(Float, nullable=True)      # 0–100
+    priority_reason = Column(Text, nullable=True)      # natural-language explanation
+    is_accessibility = Column(Boolean, default=False)  # touches accessible infrastructure
+    is_recurring = Column(Boolean, default=False)      # flagged as recurring issue
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -71,6 +76,7 @@ class Report(Base):
     work_orders = relationship("WorkOrder", back_populates="report", cascade="all, delete-orphan")
     duplicates = relationship("Report", foreign_keys=[canonical_id])
     supporters = relationship("ReportSupporter", back_populates="report", cascade="all, delete-orphan")
+    verifications = relationship("CommunityVerification", back_populates="report", cascade="all, delete-orphan")
 
 
 class WorkOrder(Base):
@@ -135,6 +141,26 @@ class AgencyUser(Base):
     agency = Column(String, nullable=True)   # e.g. "waste_disposal"; null for dispatcher/admin
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class CommunityVerification(Base):
+    """
+    Resident verification of a resolved report.
+    Options: fixed | still_problem | partially_fixed | wrong_location | unsafe_to_verify
+    One verification per anonymous token per report.
+    """
+    __tablename__ = "community_verifications"
+
+    CHOICES = ("fixed", "still_problem", "partially_fixed", "wrong_location", "unsafe_to_verify")
+
+    id = Column(Integer, primary_key=True, index=True)
+    report_id = Column(Integer, ForeignKey("reports.id"), nullable=False, index=True)
+    verifier_token = Column(String, nullable=False)   # anonymous, localStorage UUID
+    verdict = Column(String, nullable=False)          # one of CHOICES
+    comment = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    report = relationship("Report", back_populates="verifications")
 
 
 class AuditLog(Base):

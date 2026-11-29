@@ -22,7 +22,10 @@ import json as _json
 
 from app.database import get_db, init_db
 from app import models, schemas
-from app.models import Report, WorkOrder, AreaAlert, AlertNotification, ReportSupporter, AuditLog, AgencyUser
+from app.models import (
+    Report, WorkOrder, AreaAlert, AlertNotification,
+    ReportSupporter, AuditLog, AgencyUser, CommunityVerification,
+)
 from app.triage import run_triage, CONFIDENCE_THRESHOLD, _keyword_emergency
 from app.dedup import find_canonical, merge_as_duplicate
 from app.alerts import fanout_alerts
@@ -32,6 +35,8 @@ from app.auth import (
     get_current_user, require_role,
 )
 from app.accountability import router as accountability_router
+from app.priority import compute_priority
+from app.impact import router as impact_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -105,6 +110,7 @@ def on_startup():
     app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 app.include_router(accountability_router)
+app.include_router(impact_router)
 
 
 # ── Audit helper ───────────────────────────────────────────────────────────────
@@ -313,6 +319,29 @@ def _triage_and_route(report_id: int):
         if report.status == models.ReportStatus.new and should_hold:
             report.status = models.ReportStatus.pending_review
 
+        # ── Priority scoring ──────────────────────────────────────────────────
+        from datetime import datetime, timezone as _tz
+        created = report.created_at
+        if created is None:
+            created = datetime.now(_tz.utc)
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=_tz.utc)
+        age_hours = (datetime.now(_tz.utc) - created).total_seconds() / 3600
+        dup_count = len(report.duplicates) if report.duplicates else 0
+        priority = compute_priority(
+            description=report.description,
+            category=str(result.category) if result.category else None,
+            urgency=result.urgency,
+            agency=str(result.routed_to) if result.routed_to else None,
+            supporter_count=report.supporter_count or 1,
+            age_hours=age_hours,
+            duplicate_count=dup_count,
+        )
+        report.priority_score = priority["score"]
+        report.priority_reason = priority["reason"]
+        report.is_accessibility = priority["is_accessibility"]
+        report.is_recurring = priority["is_recurring"]
+
         db.commit()
         db.refresh(report)
 
@@ -320,12 +349,12 @@ def _triage_and_route(report_id: int):
                before={"status": old_status},
                after={"category": str(result.category), "urgency": result.urgency,
                       "confidence": result.confidence, "agency": str(result.routed_to),
-                      "held": should_hold, "status": report.status},
+                      "held": should_hold, "status": report.status,
+                      "priority_score": priority["score"]},
                detail=result.reason)
 
         # Create work order if not held and not already a duplicate
         if not should_hold and report.status != models.ReportStatus.duplicate:
-            # Check duplicates
             canonical = find_canonical(db, report)
             if canonical:
                 merge_as_duplicate(db, report, canonical)
@@ -716,6 +745,129 @@ def support_report(report_id: int, token: str = Query(...), db: Session = Depend
            after={"supporter_count": target.supporter_count},
            detail="Supporter added")
     return {"supporter_count": target.supporter_count}
+
+
+# ── Community verification ────────────────────────────────────────────────────
+
+@app.post("/reports/{report_id}/verify", response_model=schemas.VerificationSummary)
+def community_verify(
+    report_id: int,
+    body: schemas.CommunityVerifyRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Nearby residents confirm whether a resolved (or open) report reflects reality.
+    One verdict per anonymous token per report.
+    If majority say still_problem or partially_fixed, the report is re-opened.
+    """
+    if body.verdict not in schemas.VERIFICATION_CHOICES:
+        raise HTTPException(422, f"verdict must be one of: {', '.join(schemas.VERIFICATION_CHOICES)}")
+
+    report = db.get(Report, report_id)
+    if not report:
+        raise HTTPException(404)
+
+    # One vote per token per report
+    existing = (
+        db.query(CommunityVerification)
+        .filter(
+            CommunityVerification.report_id == report_id,
+            CommunityVerification.verifier_token == body.token,
+        )
+        .first()
+    )
+    if existing:
+        raise HTTPException(409, "You have already verified this report")
+
+    db.add(CommunityVerification(
+        report_id=report_id,
+        verifier_token=body.token,
+        verdict=body.verdict,
+        comment=body.comment,
+    ))
+    db.commit()
+
+    # Aggregate all verifications for this report
+    all_v = (
+        db.query(CommunityVerification)
+        .filter(CommunityVerification.report_id == report_id)
+        .all()
+    )
+    counts: dict[str, int] = {c: 0 for c in schemas.VERIFICATION_CHOICES}
+    for v in all_v:
+        counts[v.verdict] = counts.get(v.verdict, 0) + 1
+    total = len(all_v)
+
+    # Community verdict logic (requires at least 3 verifications)
+    reopened = False
+    if total >= 3:
+        problem_votes = counts["still_problem"] + counts["partially_fixed"]
+        fixed_votes = counts["fixed"]
+        if problem_votes > fixed_votes and report.status == models.ReportStatus.resolved:
+            # Reopen the report
+            report.status = models.ReportStatus.in_progress
+            report.after_check_passed = False
+            report.after_check_reason = (
+                f"Community re-opened: {problem_votes}/{total} say issue persists."
+            )
+            db.commit()
+            reopened = True
+            _audit(db, report_id=report_id, actor="community", action="reopen",
+                   before={"status": "resolved"},
+                   after={"status": "in_progress"},
+                   detail=f"Community verification: {problem_votes} problem votes vs {fixed_votes} fixed")
+        community_verdict = (
+            "confirmed_fixed" if fixed_votes >= problem_votes and fixed_votes > 0
+            else "needs_attention" if problem_votes > 0
+            else "insufficient_data"
+        )
+    else:
+        community_verdict = "insufficient_data"
+
+    return schemas.VerificationSummary(
+        report_id=report_id,
+        total=total,
+        fixed=counts["fixed"],
+        still_problem=counts["still_problem"],
+        partially_fixed=counts["partially_fixed"],
+        wrong_location=counts["wrong_location"],
+        unsafe_to_verify=counts["unsafe_to_verify"],
+        community_verdict=community_verdict,
+        reopened=reopened,
+    )
+
+
+@app.get("/reports/{report_id}/verify", response_model=schemas.VerificationSummary)
+def get_verification_summary(report_id: int, db: Session = Depends(get_db)):
+    """Get the current community verification tally for a report."""
+    if not db.get(Report, report_id):
+        raise HTTPException(404)
+    all_v = (
+        db.query(CommunityVerification)
+        .filter(CommunityVerification.report_id == report_id)
+        .all()
+    )
+    counts: dict[str, int] = {c: 0 for c in schemas.VERIFICATION_CHOICES}
+    for v in all_v:
+        counts[v.verdict] = counts.get(v.verdict, 0) + 1
+    total = len(all_v)
+    problem_votes = counts["still_problem"] + counts["partially_fixed"]
+    fixed_votes = counts["fixed"]
+    if total >= 3:
+        community_verdict = (
+            "confirmed_fixed" if fixed_votes >= problem_votes and fixed_votes > 0
+            else "needs_attention" if problem_votes > 0
+            else "insufficient_data"
+        )
+    else:
+        community_verdict = "insufficient_data"
+    return schemas.VerificationSummary(
+        report_id=report_id, total=total,
+        fixed=fixed_votes, still_problem=counts["still_problem"],
+        partially_fixed=counts["partially_fixed"], wrong_location=counts["wrong_location"],
+        unsafe_to_verify=counts["unsafe_to_verify"],
+        community_verdict=community_verdict, reopened=False,
+    )
 
 
 # ── Audit log (read-only) ─────────────────────────────────────────────────────

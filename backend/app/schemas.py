@@ -29,6 +29,10 @@ class ReportOut(BaseModel):
     canonical_id: Optional[int] = None
     after_check_passed: Optional[bool] = None
     after_check_reason: Optional[str] = None
+    priority_score: Optional[float] = None
+    priority_reason: Optional[str] = None
+    is_accessibility: bool = False
+    is_recurring: bool = False
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -131,21 +135,22 @@ class TokenOut(BaseModel):
     agency: Optional[str] = None
 
 
-# ── Public vs agency report view ──────────────────────────────────────────────
+# ── Public report view (fuzzed location for unauthenticated callers) ──────────
 
 class ReportPublicOut(BaseModel):
-    """Subset returned to unauthenticated callers — exact location is fuzzed."""
     id: int
     description: str
     photo_path: Optional[str] = None
-    # Fuzzed to ~100 m — set by the endpoint, not the ORM model
-    latitude: float
+    latitude: float          # fuzzed ±100 m
     longitude: float
     category: Optional[str] = None
     status: str
     urgency: Optional[str] = None
     supporter_count: int
     canonical_id: Optional[int] = None
+    priority_score: Optional[float] = None
+    is_accessibility: bool = False
+    is_recurring: bool = False
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -158,3 +163,36 @@ class PaginatedReports(BaseModel):
     skip: int
     limit: int
     items: list[ReportPublicOut]
+
+
+# ── Community verification ────────────────────────────────────────────────────
+
+VERIFICATION_CHOICES = ("fixed", "still_problem", "partially_fixed", "wrong_location", "unsafe_to_verify")
+
+
+class CommunityVerifyRequest(BaseModel):
+    verdict: str = Field(..., description="One of: fixed, still_problem, partially_fixed, wrong_location, unsafe_to_verify")
+    token: str = Field(..., min_length=8, description="Anonymous verifier token (UUID from localStorage)")
+    comment: Optional[str] = Field(None, max_length=500)
+
+
+class VerificationSummary(BaseModel):
+    report_id: int
+    total: int
+    fixed: int
+    still_problem: int
+    partially_fixed: int
+    wrong_location: int
+    unsafe_to_verify: int
+    community_verdict: str   # "confirmed_fixed" | "needs_attention" | "insufficient_data"
+    reopened: bool
+
+
+# ── Priority score ────────────────────────────────────────────────────────────
+
+class PriorityOut(BaseModel):
+    score: float
+    reason: str
+    is_accessibility: bool
+    is_recurring: bool
+    breakdown: dict

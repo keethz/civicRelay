@@ -12,6 +12,7 @@ export default defineConfig({
       '/uploads': 'http://localhost:8000',
       '/health': 'http://localhost:8000',
       '/accountability': 'http://localhost:8000',
+      '/impact': 'http://localhost:8000',
       '/auth': 'http://localhost:8000',
     },
   },
