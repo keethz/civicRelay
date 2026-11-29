@@ -124,6 +124,19 @@ class ReportSupporter(Base):
     report = relationship("Report", back_populates="supporters")
 
 
+class AgencyUser(Base):
+    """Login account for agency staff, dispatchers, and admins."""
+    __tablename__ = "agency_users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, nullable=False, index=True)
+    hashed_password = Column(String, nullable=False)
+    role = Column(String, nullable=False, default="agency_staff")  # agency_staff | dispatcher | admin
+    agency = Column(String, nullable=True)   # e.g. "waste_disposal"; null for dispatcher/admin
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditLog(Base):
     """Immutable record of every status change, triage decision, review action, and dispute."""
     __tablename__ = "audit_logs"

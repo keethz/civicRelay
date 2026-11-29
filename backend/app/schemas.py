@@ -102,3 +102,59 @@ class AfterCheckResult(BaseModel):
 
 class DisputeRequest(BaseModel):
     reason: str = Field(..., min_length=10, max_length=1000)
+
+
+# ── Auth ──────────────────────────────────────────────────────────────────────
+
+class UserRegister(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_-]+$")
+    password: str = Field(..., min_length=8)
+    role: str = Field(default="agency_staff")
+    agency: Optional[str] = None
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    role: str
+    agency: Optional[str] = None
+    is_active: bool
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    role: str
+    agency: Optional[str] = None
+
+
+# ── Public vs agency report view ──────────────────────────────────────────────
+
+class ReportPublicOut(BaseModel):
+    """Subset returned to unauthenticated callers — exact location is fuzzed."""
+    id: int
+    description: str
+    photo_path: Optional[str] = None
+    # Fuzzed to ~100 m — set by the endpoint, not the ORM model
+    latitude: float
+    longitude: float
+    category: Optional[str] = None
+    status: str
+    urgency: Optional[str] = None
+    supporter_count: int
+    canonical_id: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Pagination ────────────────────────────────────────────────────────────────
+
+class PaginatedReports(BaseModel):
+    total: int
+    skip: int
+    limit: int
+    items: list[ReportPublicOut]

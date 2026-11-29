@@ -4,14 +4,17 @@ CivicRelay FastAPI application.
 import os
 import uuid
 import time
+import random
 import logging
 from pathlib import Path
 from typing import List, Optional
 
 from fastapi import (
-    FastAPI, Depends, HTTPException, Request, UploadFile, File, Form, BackgroundTasks, Query
+    FastAPI, Depends, HTTPException, Request, UploadFile, File, Form,
+    BackgroundTasks, Query, status as http_status,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
@@ -19,11 +22,15 @@ import json as _json
 
 from app.database import get_db, init_db
 from app import models, schemas
-from app.models import Report, WorkOrder, AreaAlert, AlertNotification, ReportSupporter, AuditLog
+from app.models import Report, WorkOrder, AreaAlert, AlertNotification, ReportSupporter, AuditLog, AgencyUser
 from app.triage import run_triage, CONFIDENCE_THRESHOLD, _keyword_emergency
 from app.dedup import find_canonical, merge_as_duplicate
 from app.alerts import fanout_alerts
 from app.image_utils import process_upload
+from app.auth import (
+    hash_password, verify_password, create_access_token,
+    get_current_user, require_role,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -73,11 +80,17 @@ def _validate_image_bytes(data: bytes) -> None:
         detail="Uploaded file is not a supported image (JPEG, PNG, GIF, WebP)."
     )
 
+# ── CORS ──────────────────────────────────────────────────────────────────────
+# Default to localhost dev origins; override with ALLOWED_ORIGINS in production.
+# Example: ALLOWED_ORIGINS="https://civicrelay.example.com,https://app.civicrelay.com"
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+ALLOWED_ORIGINS: list[str] = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
 app = FastAPI(title="CivicRelay API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -118,6 +131,90 @@ def _audit(
         db.commit()
     except Exception as e:
         logger.warning("Audit log write failed: %s", e)
+
+
+# ── Location privacy ──────────────────────────────────────────────────────────
+# Public API fuzz precision: ±~100 m (roughly 0.001 degrees).
+_FUZZ_DEG = 0.001
+
+
+def _fuzz_location(lat: float, lng: float) -> tuple[float, float]:
+    """Randomly offset lat/lng by up to ±_FUZZ_DEG (~100 m) for public display."""
+    return (
+        round(lat + random.uniform(-_FUZZ_DEG, _FUZZ_DEG), 5),
+        round(lng + random.uniform(-_FUZZ_DEG, _FUZZ_DEG), 5),
+    )
+
+
+def _public_report(r: Report) -> schemas.ReportPublicOut:
+    flat, flng = _fuzz_location(r.latitude, r.longitude)
+    return schemas.ReportPublicOut(
+        id=r.id,
+        description=r.description,
+        photo_path=r.photo_path,
+        latitude=flat,
+        longitude=flng,
+        category=r.category,
+        status=r.status,
+        urgency=r.urgency,
+        supporter_count=r.supporter_count,
+        canonical_id=r.canonical_id,
+        created_at=r.created_at,
+    )
+
+
+# ── Auth routes ───────────────────────────────────────────────────────────────
+
+@app.post("/auth/token", response_model=schemas.TokenOut)
+def login(
+    form: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+):
+    user = db.query(AgencyUser).filter(AgencyUser.username == form.username).first()
+    if not user or not user.is_active or not verify_password(form.password, user.hashed_password):
+        raise HTTPException(
+            status_code=http_status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = create_access_token(user.username, user.role, user.agency)
+    return schemas.TokenOut(access_token=token, token_type="bearer", role=user.role, agency=user.agency)
+
+
+@app.post("/auth/register", response_model=schemas.UserOut, status_code=201)
+def register(
+    body: schemas.UserRegister,
+    db: Session = Depends(get_db),
+    caller: Optional[AgencyUser] = Depends(get_current_user),
+):
+    """
+    Create an agency user. In production restrict to admins; in dev (no admin
+    exists yet) the first registration is always allowed.
+    """
+    admin_exists = db.query(AgencyUser).filter(AgencyUser.role == "admin").first()
+    if admin_exists and (caller is None or caller.role != "admin"):
+        raise HTTPException(403, "Only admins can register new users")
+    if body.role not in ("agency_staff", "dispatcher", "admin"):
+        raise HTTPException(422, f"Invalid role '{body.role}'")
+    if body.role == "agency_staff" and not body.agency:
+        raise HTTPException(422, "agency_staff accounts must specify an agency")
+    if db.query(AgencyUser).filter(AgencyUser.username == body.username).first():
+        raise HTTPException(409, "Username already taken")
+    user = AgencyUser(
+        username=body.username,
+        hashed_password=hash_password(body.password),
+        role=body.role,
+        agency=body.agency,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@app.get("/auth/me", response_model=schemas.UserOut)
+def me(user: AgencyUser = Depends(require_role())):
+    return user
 
 
 # ── Health ─────────────────────────────────────────────────────────────────────
@@ -242,28 +339,62 @@ def _triage_and_route(report_id: int):
         db.close()
 
 
-@app.get("/reports", response_model=List[schemas.ReportOut])
+@app.get("/reports", response_model=schemas.PaginatedReports)
 def list_reports(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
     status: Optional[str] = None,
     agency: Optional[str] = None,
+    # Geospatial bounding-box filter (WGS-84 degrees)
+    min_lat: Optional[float] = Query(None, ge=-90, le=90),
+    max_lat: Optional[float] = Query(None, ge=-90, le=90),
+    min_lng: Optional[float] = Query(None, ge=-180, le=180),
+    max_lng: Optional[float] = Query(None, ge=-180, le=180),
     db: Session = Depends(get_db),
+    caller: Optional[AgencyUser] = Depends(get_current_user),
 ):
-    q = db.query(Report)
+    q = db.query(Report).filter(Report.status != models.ReportStatus.duplicate)
     if status:
         q = q.filter(Report.status == status)
     if agency:
         q = q.filter(Report.agency == agency)
-    return q.offset(skip).limit(limit).all()
+    # Bbox filter
+    if min_lat is not None:
+        q = q.filter(Report.latitude >= min_lat)
+    if max_lat is not None:
+        q = q.filter(Report.latitude <= max_lat)
+    if min_lng is not None:
+        q = q.filter(Report.longitude >= min_lng)
+    if max_lng is not None:
+        q = q.filter(Report.longitude <= max_lng)
+    # Public callers don't see held safety reports
+    if caller is None or caller.role not in ("agency_staff", "dispatcher", "admin"):
+        q = q.filter(Report.held_for_review == False)  # noqa: E712
+
+    total = q.count()
+    rows = q.order_by(Report.created_at.desc()).offset(skip).limit(limit).all()
+
+    is_agency = caller is not None and caller.role in ("agency_staff", "dispatcher", "admin")
+    items = [
+        schemas.ReportOut.model_validate(r) if is_agency else _public_report(r)
+        for r in rows
+    ]
+    return schemas.PaginatedReports(total=total, skip=skip, limit=limit, items=items)
 
 
-@app.get("/reports/{report_id}", response_model=schemas.ReportOut)
-def get_report(report_id: int, db: Session = Depends(get_db)):
+@app.get("/reports/{report_id}")
+def get_report(
+    report_id: int,
+    db: Session = Depends(get_db),
+    caller: Optional[AgencyUser] = Depends(get_current_user),
+):
     report = db.get(Report, report_id)
     if not report:
         raise HTTPException(404, "Report not found")
-    return report
+    # Public callers get fuzzed location
+    if caller is None or caller.role not in ("agency_staff", "dispatcher", "admin"):
+        return _public_report(report)
+    return schemas.ReportOut.model_validate(report)
 
 
 # ── Human review (approve / reject held reports) ─────────────────────────────
@@ -273,6 +404,7 @@ def review_report(
     report_id: int,
     approve: bool = Query(...),
     db: Session = Depends(get_db),
+    reviewer: AgencyUser = Depends(require_role("dispatcher", "admin")),
 ):
     report = db.get(Report, report_id)
     if not report:
@@ -290,15 +422,15 @@ def review_report(
             db.add(wo)
         db.commit()
         fanout_alerts(db, report)
-        _audit(db, report_id=report_id, actor="human", action="review",
+        _audit(db, report_id=report_id, actor=reviewer.username, action="review",
                before={"status": old_status}, after={"status": report.status},
-               detail="Human reviewer approved report")
+               detail=f"Approved by {reviewer.username} ({reviewer.role})")
     else:
         report.status = models.ReportStatus.disputed
         db.commit()
-        _audit(db, report_id=report_id, actor="human", action="review",
+        _audit(db, report_id=report_id, actor=reviewer.username, action="review",
                before={"status": old_status}, after={"status": report.status},
-               detail="Human reviewer rejected report")
+               detail=f"Rejected by {reviewer.username} ({reviewer.role})")
 
     return {"ok": True}
 
@@ -310,28 +442,48 @@ async def upload_after_photo(
     report_id: int,
     photo: UploadFile = File(...),
     db: Session = Depends(get_db),
+    uploader: AgencyUser = Depends(require_role("agency_staff", "dispatcher", "admin")),
 ):
     report = db.get(Report, report_id)
     if not report:
         raise HTTPException(404)
     if report.status not in (models.ReportStatus.in_progress, models.ReportStatus.accepted):
         raise HTTPException(400, "Report is not in progress")
+    # agency_staff may only upload for their own agency's reports
+    if uploader.role == "agency_staff" and report.agency != uploader.agency:
+        raise HTTPException(403, "This report belongs to a different agency")
+
+    contents = await photo.read()
+    _validate_image_bytes(contents)  # magic-byte check
 
     ext = Path(photo.filename).suffix or ".jpg"
-    after_path = UPLOAD_DIR / f"{uuid.uuid4().hex}_after{ext}"
-    contents = await photo.read()
-    with open(after_path, "wb") as f:
+    raw_path = UPLOAD_DIR / f"{uuid.uuid4().hex}_after_raw{ext}"
+    clean_path = UPLOAD_DIR / f"{uuid.uuid4().hex}_after{ext}"
+    with open(raw_path, "wb") as f:
         f.write(contents)
 
-    # Compare using AI if available, otherwise auto-pass
-    result = _compare_before_after(report.photo_path, str(after_path), report.description)
-    report.after_photo_path = str(after_path)
+    # Privacy pipeline: EXIF strip + face/plate blur (same as before-photo)
+    try:
+        process_upload(str(raw_path), str(clean_path))
+        after_path = str(clean_path)
+    except Exception as e:
+        logger.warning("After-photo processing failed, keeping raw: %s", e)
+        after_path = str(raw_path)
+    finally:
+        if raw_path.exists() and str(raw_path) != after_path:
+            raw_path.unlink(missing_ok=True)
+
+    result = _compare_before_after(report.photo_path, after_path, report.description)
+    old_status = report.status
+    report.after_photo_path = after_path
     report.after_check_passed = result.passed
     report.after_check_reason = result.reason
     if result.passed:
         report.status = models.ReportStatus.resolved
     db.commit()
-
+    _audit(db, report_id=report_id, actor=uploader.username, action="after_photo",
+           before={"status": old_status}, after={"status": report.status, "passed": result.passed},
+           detail=result.reason)
     return result
 
 
@@ -475,10 +627,14 @@ def update_work_order(
     wo_id: int,
     body: schemas.WorkOrderStatusUpdate,
     db: Session = Depends(get_db),
+    caller: AgencyUser = Depends(require_role("agency_staff", "dispatcher", "admin")),
 ):
     wo = db.get(WorkOrder, wo_id)
     if not wo:
         raise HTTPException(404)
+    # agency_staff can only update their own agency's work orders
+    if caller.role == "agency_staff" and wo.agency != caller.agency:
+        raise HTTPException(403, "This work order belongs to a different agency")
     old_status = wo.status
     wo.status = body.status
     if body.notes:
@@ -486,12 +642,14 @@ def update_work_order(
     # Sync report status
     if body.status == models.ReportStatus.in_progress:
         wo.report.status = models.ReportStatus.in_progress
+    elif body.status == models.ReportStatus.resolved:
+        wo.report.status = models.ReportStatus.resolved
     db.commit()
     db.refresh(wo)
-    _audit(db, report_id=wo.report_id, actor="human", action="status_change",
+    _audit(db, report_id=wo.report_id, actor=caller.username, action="status_change",
            before={"wo_status": old_status},
            after={"wo_status": body.status, "notes": body.notes},
-           detail=f"Work order #{wo_id} moved to {body.status}")
+           detail=f"WO #{wo_id} → {body.status} by {caller.username}")
     return wo
 
 

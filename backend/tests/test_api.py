@@ -84,7 +84,9 @@ def test_create_report_validation_fails():
 def test_list_reports_empty():
     resp = client.get("/reports")
     assert resp.status_code == 200
-    assert resp.json() == []
+    data = resp.json()
+    assert data["total"] == 0
+    assert data["items"] == []
 
 
 def test_list_reports_after_create():
@@ -99,7 +101,9 @@ def test_list_reports_after_create():
     )
     resp = client.get("/reports")
     assert resp.status_code == 200
-    assert len(resp.json()) == 1
+    data = resp.json()
+    assert data["total"] == 1
+    assert len(data["items"]) == 1
 
 
 def test_get_report_not_found():
