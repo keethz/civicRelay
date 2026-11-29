@@ -1,0 +1,274 @@
+{
+  "generated_at": "2026-11-29T19:25:32+00:00",
+  "generated_by": "Docling",
+  "sources": [
+    "demo_city_service_standards.pdf"
+  ],
+  "agency_sla_hours": {
+    "waste_disposal": 72,
+    "public_works": 168,
+    "electric_utility": 24,
+    "police": 24,
+    "dispatcher": 48
+  },
+  "rules": [
+    {
+      "section": "2.1",
+      "issue": "Missed household waste collection",
+      "agency": "waste_disposal",
+      "category": "waste",
+      "response_hours": 48,
+      "keywords": [
+        "bin",
+        "dumpster",
+        "overflowing",
+        "not collected",
+        "recycling"
+      ],
+      "policy_text": "Waste and Sanitation: The Waste Disposal agency is responsible for household and commercial waste on public land. Reports that block a footpath or create a health hazard are prioritised within the stated target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "2.2",
+      "issue": "Illegal dumping and fly-tipping",
+      "agency": "waste_disposal",
+      "category": "waste",
+      "response_hours": 72,
+      "keywords": [
+        "dumped",
+        "dumping",
+        "fly-tipping",
+        "mattress",
+        "tyres",
+        "debris",
+        "rubbish"
+      ],
+      "policy_text": "Waste and Sanitation: The Waste Disposal agency is responsible for household and commercial waste on public land. Reports that block a footpath or create a health hazard are prioritised within the stated target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "2.3",
+      "issue": "Dead animal removal",
+      "agency": "waste_disposal",
+      "category": "waste",
+      "response_hours": 24,
+      "keywords": [
+        "dead animal",
+        "carcass"
+      ],
+      "policy_text": "Waste and Sanitation: The Waste Disposal agency is responsible for household and commercial waste on public land. Reports that block a footpath or create a health hazard are prioritised within the stated target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "2.4",
+      "issue": "Litter and hazardous sharps on public paths",
+      "agency": "waste_disposal",
+      "category": "waste",
+      "response_hours": 24,
+      "keywords": [
+        "glass",
+        "litter",
+        "needles",
+        "sharps",
+        "food waste"
+      ],
+      "policy_text": "Waste and Sanitation: The Waste Disposal agency is responsible for household and commercial waste on public land. Reports that block a footpath or create a health hazard are prioritised within the stated target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "3.1",
+      "issue": "Potholes and carriageway defects",
+      "agency": "public_works",
+      "category": "roads",
+      "response_hours": 120,
+      "keywords": [
+        "pothole",
+        "crack",
+        "road surface",
+        "speed bump",
+        "tyre damage"
+      ],
+      "policy_text": "Roads, Sidewalks and Drainage: Public Works maintains carriageways, footways, kerbs and drainage. Defects affecting wheelchair users, ramps or school crossings are treated as accessibility hazards and must meet the shorter target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "3.2",
+      "issue": "Sidewalk, kerb and accessibility hazards",
+      "agency": "public_works",
+      "category": "roads",
+      "response_hours": 48,
+      "keywords": [
+        "sidewalk",
+        "pavement",
+        "kerb",
+        "curb",
+        "ramp",
+        "wheelchair",
+        "trip hazard"
+      ],
+      "policy_text": "Roads, Sidewalks and Drainage: Public Works maintains carriageways, footways, kerbs and drainage. Defects affecting wheelchair users, ramps or school crossings are treated as accessibility hazards and must meet the shorter target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "3.3",
+      "issue": "Drainage, flooding and missing drain covers",
+      "agency": "public_works",
+      "category": "roads",
+      "response_hours": 24,
+      "keywords": [
+        "drain",
+        "flooding",
+        "flooded",
+        "drain cover",
+        "manhole"
+      ],
+      "policy_text": "Roads, Sidewalks and Drainage: Public Works maintains carriageways, footways, kerbs and drainage. Defects affecting wheelchair users, ramps or school crossings are treated as accessibility hazards and must meet the shorter target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "3.4",
+      "issue": "Road markings, signs and guardrails",
+      "agency": "public_works",
+      "category": "roads",
+      "response_hours": 168,
+      "keywords": [
+        "markings",
+        "crossing",
+        "sign",
+        "guardrail",
+        "barrier"
+      ],
+      "policy_text": "Roads, Sidewalks and Drainage: Public Works maintains carriageways, footways, kerbs and drainage. Defects affecting wheelchair users, ramps or school crossings are treated as accessibility hazards and must meet the shorter target.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "4.1",
+      "issue": "Downed or low-hanging power lines",
+      "agency": "electric_utility",
+      "category": "power",
+      "response_hours": 2,
+      "keywords": [
+        "power line",
+        "cable",
+        "wire",
+        "downed",
+        "hanging",
+        "fallen"
+      ],
+      "policy_text": "Electricity and Street Lighting: The Electric Utility responds to supply faults and damaged equipment. Any downed line is treated as danger to life: residents are told to call 911 and keep clear before a report is filed.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "4.2",
+      "issue": "Area power outages",
+      "agency": "electric_utility",
+      "category": "power",
+      "response_hours": 8,
+      "keywords": [
+        "outage",
+        "power cut",
+        "electricity",
+        "no power"
+      ],
+      "policy_text": "Electricity and Street Lighting: The Electric Utility responds to supply faults and damaged equipment. Any downed line is treated as danger to life: residents are told to call 911 and keep clear before a report is filed.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "4.3",
+      "issue": "Street lights and traffic signals",
+      "agency": "electric_utility",
+      "category": "power",
+      "response_hours": 24,
+      "keywords": [
+        "street lamp",
+        "street light",
+        "traffic lights",
+        "signal",
+        "lamp"
+      ],
+      "policy_text": "Electricity and Street Lighting: The Electric Utility responds to supply faults and damaged equipment. Any downed line is treated as danger to life: residents are told to call 911 and keep clear before a report is filed.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "4.4",
+      "issue": "Damaged substations, transformers and poles",
+      "agency": "electric_utility",
+      "category": "power",
+      "response_hours": 4,
+      "keywords": [
+        "transformer",
+        "substation",
+        "sparking",
+        "junction box",
+        "pole"
+      ],
+      "policy_text": "Electricity and Street Lighting: The Electric Utility responds to supply faults and damaged equipment. Any downed line is treated as danger to life: residents are told to call 911 and keep clear before a report is filed.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "5.1",
+      "issue": "Suspicious items and weapons in public places",
+      "agency": "police",
+      "category": "safety",
+      "response_hours": 1,
+      "keywords": [
+        "suspicious package",
+        "weapon",
+        "knife",
+        "unattended"
+      ],
+      "policy_text": "Community Safety (Non-Emergency): Non-emergency safety reports are reviewed by a human dispatcher before any public map pin or neighbour alert. Reports must not identify or accuse individuals.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "5.2",
+      "issue": "Theft, vandalism and graffiti",
+      "agency": "police",
+      "category": "safety",
+      "response_hours": 24,
+      "keywords": [
+        "theft",
+        "breaking into",
+        "vandalism",
+        "graffiti",
+        "spray paint",
+        "break-in"
+      ],
+      "policy_text": "Community Safety (Non-Emergency): Non-emergency safety reports are reviewed by a human dispatcher before any public map pin or neighbour alert. Reports must not identify or accuse individuals.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "5.3",
+      "issue": "Harassment, intimidation and anti-social behaviour",
+      "agency": "police",
+      "category": "safety",
+      "response_hours": 4,
+      "keywords": [
+        "harassment",
+        "threatening",
+        "aggressive",
+        "drugs",
+        "intimidation"
+      ],
+      "policy_text": "Community Safety (Non-Emergency): Non-emergency safety reports are reviewed by a human dispatcher before any public map pin or neighbour alert. Reports must not identify or accuse individuals.",
+      "source": "demo_city_service_standards.pdf"
+    },
+    {
+      "section": "6.1",
+      "issue": "Unclassified or multi-agency reports",
+      "agency": "dispatcher",
+      "category": "unsure",
+      "response_hours": 48,
+      "keywords": [
+        "not sure",
+        "unknown",
+        "strange",
+        "smell",
+        "leak",
+        "noise"
+      ],
+      "policy_text": "Dispatcher Review: When the responsible agency is unclear, or the AI routing confidence is below 70%, the report is assigned to a human dispatcher, who must route it within the stated target.",
+      "source": "demo_city_service_standards.pdf"
+    }
+  ]
+}

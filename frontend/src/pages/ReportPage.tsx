@@ -64,6 +64,9 @@ function TriageResultPoller({ initial, onReset }: { initial: Report; onReset: ()
           {report.ai_confidence !== null && report.ai_confidence !== undefined && (
             <div>Confidence: <strong>{Math.round(report.ai_confidence * 100)}%</strong></div>
           )}
+          {report.policy_ref && (
+            <p className="muted" style={{ margin: '6px 0 0' }}>📘 City policy: {report.policy_ref}</p>
+          )}
           {report.ai_reason && (
             <p className="muted" style={{ margin: '6px 0 0' }}>{report.ai_reason}</p>
           )}

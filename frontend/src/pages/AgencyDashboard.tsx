@@ -228,6 +228,9 @@ function Dashboard({ session, onLogout }: { session: AuthSession; onLogout: () =
                   {wo.report?.ai_reason && (
                     <p className="muted" style={{ margin: '2px 0 0' }}>AI: {wo.report.ai_reason}</p>
                   )}
+                  {wo.report?.policy_ref && (
+                    <p className="muted" style={{ margin: '2px 0 0' }}>📘 Policy: {wo.report.policy_ref}</p>
+                  )}
                   {wo.notes && <p className="muted" style={{ margin: '2px 0 0' }}>Notes: {wo.notes}</p>}
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexDirection: 'column', minWidth: 130 }}>
@@ -268,6 +271,7 @@ function Dashboard({ session, onLogout }: { session: AuthSession; onLogout: () =
                   <strong>Report #{r.id}</strong>
                   {r.is_emergency && <span className="badge badge-emergency" style={{ marginLeft: 6 }}>Emergency</span>}
                   <p style={{ margin: '4px 0', fontSize: '0.95rem' }}>{r.description}</p>
+                  {r.policy_ref && <p className="muted" style={{ margin: 0 }}>📘 Policy: {r.policy_ref}</p>}
                   {r.ai_reason && <p className="muted" style={{ margin: 0 }}>AI: {r.ai_reason} (confidence: {r.ai_confidence !== null ? Math.round(r.ai_confidence * 100) + '%' : 'n/a'})</p>}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>

@@ -16,6 +16,8 @@ export interface Report {
   canonical_id: number | null;
   after_check_passed: boolean | null;
   after_check_reason: string | null;
+  policy_ref?: string | null;        // city policy section the routing is grounded in
+  policy_sla_hours?: number | null;  // response target from that policy
   created_at: string | null;
 }
 

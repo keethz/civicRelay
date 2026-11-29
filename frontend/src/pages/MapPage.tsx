@@ -101,7 +101,8 @@ export default function MapPage() {
                     <p style={{ margin: '6px 0 4px' }}>{r.description}</p>
                     {r.category && <div className="muted">{CATEGORY_LABELS[r.category] ?? r.category}</div>}
                     {r.agency && <div className="muted">→ {AGENCY_LABELS[r.agency] ?? r.agency}</div>}
-                    {r.ai_confidence !== null && (
+                    {r.policy_ref && <div className="muted">📘 {r.policy_ref}</div>}
+                    {r.ai_confidence != null && (
                       <div className="muted">AI confidence: {Math.round(r.ai_confidence * 100)}%</div>
                     )}
                     <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>

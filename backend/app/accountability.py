@@ -30,15 +30,10 @@ from app.models import Report, WorkOrder, AuditLog, ReportStatus
 router = APIRouter(prefix="/accountability", tags=["accountability"])
 
 # ── Service-level targets (hours) ────────────────────────────────────────────
-# Realistic municipal targets — overdue when exceeded.
-SLA_HOURS: dict[str, int] = {
-    "waste_disposal":  72,   # 3 days
-    "public_works":    120,  # 5 days
-    "electric_utility": 24,  # 1 day  (utility outages)
-    "police":           4,   # 4 hours (non-emergency safety)
-    "dispatcher":      48,   # 2 days
-}
-DEFAULT_SLA = 72
+# Loaded from the Docling-extracted city policy (app/policy.py); a report with a
+# matched policy rule uses that rule's own target.
+from app.policy import agency_sla_hours, sla_for, DEFAULT_SLA  # noqa: E402
+SLA_HOURS: dict[str, int] = agency_sla_hours()
 
 # Fuzz precision for public heatmap: ~500 m grid buckets
 _GRID_DEG = 0.005
@@ -158,7 +153,7 @@ def get_accountability(db: Session = Depends(get_db)):
         a["total"] += 1
 
         wo = wo_by_report.get(r.id)
-        sla_target = SLA_HOURS.get(agency_key, DEFAULT_SLA)
+        sla_target = sla_for(agency_key, r.policy_sla_hours)
 
         # Response time = time from report created → work order created
         if wo and wo.created_at:

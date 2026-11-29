@@ -31,6 +31,7 @@ from app.models import (                                            # noqa: E402
 )
 from app.auth import hash_password                                  # noqa: E402
 from app.priority import compute_priority                           # noqa: E402
+from app import policy                                              # noqa: E402
 
 # ── Reproducibility ──────────────────────────────────────────────────────────
 random.seed(42)
@@ -155,6 +156,9 @@ def _seed(db):
         lat, lng = _coord()
         agency = AGENCY_FOR_CAT[cat]
 
+        # Policy rule extracted from the city service standards (Docling)
+        rule = policy.match(desc, cat)
+
         # Compute priority
         age_hours = days_ago * 24 + random.randint(0, 12)
         p = compute_priority(
@@ -165,6 +169,7 @@ def _seed(db):
             supporter_count=random.randint(1, 25),
             age_hours=age_hours,
             duplicate_count=0,
+            sla_hours=rule["response_hours"] if rule else None,
         )
 
         supporter_count = random.randint(1, 25)
@@ -177,7 +182,10 @@ def _seed(db):
             agency=agency,
             status=status,
             urgency=urgency,
-            ai_reason=f"Keyword-based routing to {cat}.",
+            ai_reason=(f"Matches §{rule['section']} ({rule['issue']}) of the city service standards."
+                       if rule else f"Keyword-based routing to {cat}."),
+            policy_ref=policy.citation(rule) if rule else None,
+            policy_sla_hours=rule["response_hours"] if rule else None,
             ai_confidence=round(random.uniform(0.65, 0.98), 2),
             is_emergency=(urgency == "emergency"),
             held_for_review=(status == "pending_review"),

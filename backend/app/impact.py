@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Report, WorkOrder, ReportSupporter, CommunityVerification, AuditLog, ReportStatus
-from app.accountability import SLA_HOURS, DEFAULT_SLA, _snap, _iso_week, _now, _hours
+from app.accountability import SLA_HOURS, DEFAULT_SLA, sla_for, _snap, _iso_week, _now, _hours
 
 router = APIRouter(prefix="/impact", tags=["impact"])
 
@@ -82,7 +82,7 @@ def get_impact(db: Session = Depends(get_db)):
         cat = r.category or "unsure"
         category_counts[cat] += 1
         agency_key = r.agency or "dispatcher"
-        sla = SLA_HOURS.get(agency_key, DEFAULT_SLA)
+        sla = sla_for(agency_key, r.policy_sla_hours)
         age_hours = (now - created).total_seconds() / 3600
 
         # Status

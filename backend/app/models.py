@@ -69,6 +69,9 @@ class Report(Base):
     priority_reason = Column(Text, nullable=True)      # natural-language explanation
     is_accessibility = Column(Boolean, default=False)  # touches accessible infrastructure
     is_recurring = Column(Boolean, default=False)      # flagged as recurring issue
+    # Policy grounding (rules extracted from city documents by Docling)
+    policy_ref = Column(Text, nullable=True)           # e.g. "§3.1 Potholes … — respond within 120 h"
+    policy_sla_hours = Column(Integer, nullable=True)  # response target for this report
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

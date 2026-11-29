@@ -33,6 +33,8 @@ class ReportOut(BaseModel):
     priority_reason: Optional[str] = None
     is_accessibility: bool = False
     is_recurring: bool = False
+    policy_ref: Optional[str] = None
+    policy_sla_hours: Optional[int] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -67,6 +69,8 @@ class TriageResult(BaseModel):
     confidence: float
     is_emergency: bool
     routed_to: str
+    policy_ref: Optional[str] = None
+    policy_sla_hours: Optional[int] = None
 
 
 # ── Area alerts ───────────────────────────────────────────────────────────────
@@ -151,6 +155,8 @@ class ReportPublicOut(BaseModel):
     priority_score: Optional[float] = None
     is_accessibility: bool = False
     is_recurring: bool = False
+    policy_ref: Optional[str] = None
+    policy_sla_hours: Optional[int] = None
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)

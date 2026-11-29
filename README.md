@@ -79,14 +79,45 @@ npm run dev
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated CORS origins for production |
 | `JWT_SECRET_KEY` | `CHANGE_ME_IN_PRODUCTION` | HS256 signing key — **must change** |
 | `JWT_EXPIRE_MINUTES` | `480` | Token lifetime (8 hours) |
-| `WATSONX_URL` | — | watsonx.ai endpoint (enables Granite AI triage) |
-| `WATSONX_API_KEY` | — | IBM Cloud API key |
+| `WATSONX_URL` | `https://us-south.ml.cloud.ibm.com` | watsonx.ai regional endpoint |
+| `WATSONX_API_KEY` | — | IBM Cloud API key (enables Granite AI triage) |
 | `WATSONX_PROJECT_ID` | — | watsonx project ID |
+| `GRANITE_MODEL` | `ibm/granite-3-3-8b-instruct` | Text triage model |
+| `GRANITE_VISION_MODEL` | `ibm/granite-vision-3-2-2b` | Photo triage + before/after check |
+| `GRANITE_GUARDIAN_ENABLED` | `true` | Screen report text with Granite Guardian; flagged reports are held for review |
+
+Put these in `backend/.env` (copy `backend/.env.example`); real environment variables take precedence.
 | `OLLAMA_URL` | `http://localhost:11434` | Local Ollama fallback |
 | `RATE_LIMIT_MAX` | `10` | Max reports per IP per hour |
 | `UPLOAD_DIR` | `uploads/` | Photo storage directory |
 
 ---
+
+## City policy grounding (Docling)
+
+Routing and response targets come from the city's own service-standards document.
+[Docling](https://www.docling.ai/) converts the document into structured rules (section, issue, agency,
+response target, keywords); every triaged report then cites its rule, e.g.
+*§3.1 Potholes and carriageway defects — respond within 120 h*. The same targets drive the
+overdue/SLA figures on the Accountability and Impact dashboards, and the matching rules are given to
+Granite as context when it classifies a report.
+
+```bash
+cd backend
+.venv/bin/pip install docling reportlab                 # ingestion only; the API doesn't need them
+.venv/bin/python policies/make_demo_policy_pdf.py       # regenerate the sample PDF (optional)
+.venv/bin/python policies/ingest_policies.py            # PDF/DOCX/HTML in policies/ → policy_index.json
+```
+
+`policies/demo_city_service_standards.pdf` is a **fictional** sample. Drop a real city's published
+standards into `backend/policies/` and re-run the ingest script to use them.
+
+## Seed demo data
+
+```bash
+cd backend
+.venv/bin/python3.12 seed_data.py --reset   # 54 reports + demo agency logins (password: civic-demo)
+```
 
 ## Run tests
 

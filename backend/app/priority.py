@@ -35,15 +35,9 @@ URGENCY_FRAC: dict[str, float] = {
     "low":       0.20,
 }
 
-# ── SLA hours per agency ──────────────────────────────────────────────────────
-SLA_HOURS: dict[str, int] = {
-    "waste_disposal":   72,
-    "public_works":    120,
-    "electric_utility":  24,
-    "police":             4,
-    "dispatcher":        48,
-}
-DEFAULT_SLA = 72
+# ── SLA hours: from the Docling-extracted city policy (app/policy.py) ─────────
+from app.policy import agency_sla_hours, sla_for, DEFAULT_SLA  # noqa: E402
+SLA_HOURS: dict[str, int] = agency_sla_hours()
 
 # ── Accessibility keywords ────────────────────────────────────────────────────
 _ACCESS_RE = re.compile(
@@ -79,6 +73,7 @@ def compute_priority(
     supporter_count: int,
     age_hours: float,
     duplicate_count: int = 0,     # number of duplicate reports merged into this one
+    sla_hours: Optional[int] = None,  # report-specific policy target, if matched
 ) -> dict:
     """
     Returns {score: float, reason: str, is_accessibility: bool, is_recurring: bool}.
@@ -111,7 +106,7 @@ def compute_priority(
         reasons.append(f"reported by {duplicate_count + 1} people independently")
 
     # ── Overdue pressure ──────────────────────────────────────────────────────
-    sla = SLA_HOURS.get(agency or "dispatcher", DEFAULT_SLA)
+    sla = sla_for(agency, sla_hours)
     if age_hours <= 0:
         overdue_frac = 0.0
     elif age_hours <= sla:

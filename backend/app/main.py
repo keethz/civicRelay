@@ -167,6 +167,8 @@ def _public_report(r: Report) -> schemas.ReportPublicOut:
         urgency=r.urgency,
         supporter_count=r.supporter_count,
         canonical_id=r.canonical_id,
+        policy_ref=r.policy_ref,
+        policy_sla_hours=r.policy_sla_hours,
         created_at=r.created_at,
     )
 
@@ -234,6 +236,7 @@ def health():
         "ai_provider": "watsonx" if watsonx_configured() else "keyword-fallback",
         "text_model": GRANITE_MODEL if watsonx_configured() else None,
         "vision_model": GRANITE_VISION_MODEL if watsonx_configured() else None,
+        "policy_rules": len(__import__("app.policy", fromlist=["rules"]).rules()),
     }
 
 
@@ -318,9 +321,18 @@ def _triage_and_route(report_id: int):
         report.ai_confidence = result.confidence
         report.is_emergency = result.is_emergency
         report.agency = result.routed_to
+        report.policy_ref = result.policy_ref
+        report.policy_sla_hours = result.policy_sla_hours
 
-        # Safety / low-confidence: hold for human review
-        should_hold = result.is_emergency or result.confidence < CONFIDENCE_THRESHOLD
+        # Granite Guardian: hold harmful / identifying text for a human
+        from app.triage import guardian_screen
+        guardian_flag = guardian_screen(report.description)
+        if guardian_flag:
+            report.ai_reason = f"{result.reason} {guardian_flag}."
+
+        # Safety / low-confidence / Guardian-flagged: hold for human review
+        should_hold = (result.is_emergency or result.confidence < CONFIDENCE_THRESHOLD
+                       or guardian_flag is not None)
         report.held_for_review = should_hold
         if report.status == models.ReportStatus.new and should_hold:
             report.status = models.ReportStatus.pending_review
@@ -342,6 +354,7 @@ def _triage_and_route(report_id: int):
             supporter_count=report.supporter_count or 1,
             age_hours=age_hours,
             duplicate_count=dup_count,
+            sla_hours=result.policy_sla_hours,
         )
         report.priority_score = priority["score"]
         report.priority_reason = priority["reason"]
@@ -356,7 +369,8 @@ def _triage_and_route(report_id: int):
                after={"category": str(result.category), "urgency": result.urgency,
                       "confidence": result.confidence, "agency": str(result.routed_to),
                       "held": should_hold, "status": report.status,
-                      "priority_score": priority["score"]},
+                      "priority_score": priority["score"],
+                      "policy": result.policy_ref, "guardian": guardian_flag},
                detail=result.reason)
 
         # Create work order if not held and not already a duplicate
@@ -571,6 +585,15 @@ def _compare_before_after(before_path: Optional[str], after_path: str, descripti
     # ── Try watsonx ──────────────────────────────────────────────────────────
     if photos_b64:
         raw = watsonx_chat(prompt_text, photos_b64, max_tokens=150)
+        if raw is None and len(photos_b64) > 1:
+            # Granite Vision takes one image per request: judge the AFTER photo alone.
+            after_only = (
+                f"This civic report was about: '{description}'.\n"
+                "This photo was taken AFTER the repair. Is the problem still visible?\n"
+                "Respond with ONLY valid JSON: {\"passed\": true, \"reason\": \"one sentence\"} "
+                "where passed=true means the problem is no longer visible."
+            )
+            raw = watsonx_chat(after_only, [photos_b64[-1]], max_tokens=150)
         result = _parse(raw) if raw else None
         if result:
             logger.info("After-photo watsonx comparison: passed=%s", result.passed)

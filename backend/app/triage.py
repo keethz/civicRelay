@@ -17,6 +17,7 @@ import requests
 
 from app.schemas import TriageResult
 from app.models import Agency, Category, CATEGORY_AGENCY_MAP
+from app import policy
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,10 @@ WATSONX_PROJECT_ID = os.getenv("WATSONX_PROJECT_ID", "")
 WATSONX_API_VERSION = os.getenv("WATSONX_API_VERSION", "2024-10-08")
 # Text-only model, and an image-capable model used whenever a photo is attached.
 GRANITE_MODEL = os.getenv("GRANITE_MODEL", "ibm/granite-3-3-8b-instruct")
-GRANITE_VISION_MODEL = os.getenv("GRANITE_VISION_MODEL", "meta-llama/llama-3-2-11b-vision-instruct")
+GRANITE_VISION_MODEL = os.getenv("GRANITE_VISION_MODEL", "ibm/granite-vision-3-2-2b")
+# Granite Guardian screens public report text for harmful/abusive content.
+GUARDIAN_ENABLED = os.getenv("GRANITE_GUARDIAN_ENABLED", "true").lower() == "true"
+GUARDIAN_THRESHOLD = float(os.getenv("GRANITE_GUARDIAN_THRESHOLD", "0.6"))
 
 # Ollama (local) fallback
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -210,6 +214,47 @@ def _watsonx_triage(description: str, photo_b64: Optional[str]) -> Optional[dict
     return _parse_model_output(text) if text else None
 
 
+# ── Granite Guardian screening ────────────────────────────────────────────────
+def guardian_screen(text: str) -> Optional[str]:
+    """
+    Run the report text through Granite Guardian (watsonx.ai text detection API).
+    Returns a short reason if the text is flagged (harm, abuse, PII, etc.), else None.
+    Fails open (returns None) when watsonx is not configured or the call fails,
+    because keyword-based emergency/safety holds still apply.
+    """
+    if not (GUARDIAN_ENABLED and watsonx_configured()):
+        return None
+    token = _get_watsonx_token()
+    if not token:
+        return None
+    payload = {
+        "input": text,
+        "project_id": WATSONX_PROJECT_ID,
+        "detectors": {
+            "granite_guardian": {"threshold": GUARDIAN_THRESHOLD},
+            "pii": {},
+        },
+    }
+    try:
+        resp = requests.post(
+            f"{WATSONX_URL}/ml/v1/text/detection?version={WATSONX_API_VERSION}",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=20,
+        )
+        if not resp.ok:
+            logger.warning("Granite Guardian returned %s: %s", resp.status_code, resp.text[:300])
+            return None
+        hits = resp.json().get("detections", [])
+        if not hits:
+            return None
+        kinds = sorted({h.get("detection") or h.get("detection_type") or "risk" for h in hits})
+        return "Granite Guardian flagged: " + ", ".join(kinds)
+    except Exception as e:
+        logger.warning("Granite Guardian call failed: %s", e)
+        return None
+
+
 # ── Ollama call ───────────────────────────────────────────────────────────────
 def _ollama_triage(description: str, photo_b64: Optional[str]) -> Optional[dict]:
     prompt = _build_prompt(description)
@@ -229,10 +274,22 @@ def _ollama_triage(description: str, photo_b64: Optional[str]) -> Optional[dict]
 # ── Shared prompt + parser ────────────────────────────────────────────────────
 def _build_prompt(description: str) -> str:
     categories = ", ".join(c.value for c in Category)
+    grounding = ""
+    rules = policy.candidates(description)
+    if rules:
+        lines = "\n".join(
+            f"- §{r['section']} {r['issue']} → category {r['category']}, respond within {r['response_hours']} h"
+            for r in rules
+        )
+        grounding = f"""
+Relevant city policy rules (extracted from the city's service standards):
+{lines}
+Prefer the category of the rule that best fits the report, and mention its section number in the reason.
+"""
     return f"""You are a civic issue triage assistant. Classify the following report.
 
 Description: "{description}"
-
+{grounding}
 Respond with ONLY valid JSON in this exact format:
 {{
   "category": "<one of: {categories}>",
@@ -268,8 +325,18 @@ def _parse_model_output(text: str) -> Optional[dict]:
 # ── Public entry point ────────────────────────────────────────────────────────
 def run_triage(description: str, photo_path: Optional[str] = None) -> TriageResult:
     """
-    Runs triage on a report. Attempts watsonx → Ollama → rule-based fallback.
+    Runs triage on a report. Attempts watsonx → Ollama → rule-based fallback,
+    then attaches the matching city policy rule (section + response target).
     """
+    result = _run_triage(description, photo_path)
+    rule = policy.match(description, result.category)
+    if rule:
+        result.policy_ref = policy.citation(rule)
+        result.policy_sla_hours = rule["response_hours"]
+    return result
+
+
+def _run_triage(description: str, photo_path: Optional[str] = None) -> TriageResult:
     # Always check keywords first for emergency override
     kw_emergency = _keyword_emergency(description)
 
