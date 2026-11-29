@@ -27,8 +27,9 @@ os.environ.setdefault("UPLOAD_DIR", str(BACKEND / "uploads"))
 from app.database import init_db, SessionLocal                     # noqa: E402
 from app.models import (                                            # noqa: E402
     Report, WorkOrder, ReportSupporter, CommunityVerification,
-    AuditLog, ReportStatus,
+    AuditLog, ReportStatus, AgencyUser,
 )
+from app.auth import hash_password                                  # noqa: E402
 from app.priority import compute_priority                           # noqa: E402
 
 # ── Reproducibility ──────────────────────────────────────────────────────────
@@ -277,6 +278,31 @@ def _seed(db):
         print(f"      {s:20s} {n}")
 
 
+# ── Demo agency accounts ──────────────────────────────────────────────────────
+# Local demo logins only (shown as quick-pick buttons on the Agency Dashboard).
+DEMO_PASSWORD = "civic-demo"
+DEMO_USERS = [
+    ("admin",        "admin",        None),
+    ("dispatcher",   "dispatcher",   None),
+    ("waste_staff",  "agency_staff", "waste_disposal"),
+    ("works_staff",  "agency_staff", "public_works"),
+    ("utility_staff","agency_staff", "electric_utility"),
+    ("police_staff", "agency_staff", "police"),
+]
+
+
+def _ensure_demo_users(db):
+    added = 0
+    for username, role, agency in DEMO_USERS:
+        if db.query(AgencyUser).filter(AgencyUser.username == username).first():
+            continue
+        db.add(AgencyUser(username=username, hashed_password=hash_password(DEMO_PASSWORD),
+                          role=role, agency=agency))
+        added += 1
+    db.commit()
+    print(f"  ✓ Demo agency users ready ({added} new) — password: {DEMO_PASSWORD}")
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 def main():
     import argparse
@@ -290,6 +316,7 @@ def main():
     init_db()
     db = SessionLocal()
     try:
+        _ensure_demo_users(db)
         existing = db.query(Report).count()
         if existing > 0 and not args.reset:
             print(f"  ⚠ Database already has {existing} reports. Use --reset to wipe and re-seed.")

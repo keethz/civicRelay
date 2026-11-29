@@ -228,7 +228,13 @@ def me(user: AgencyUser = Depends(require_role())):
 # ── Health ─────────────────────────────────────────────────────────────────────
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    from app.triage import watsonx_configured, GRANITE_MODEL, GRANITE_VISION_MODEL
+    return {
+        "status": "ok",
+        "ai_provider": "watsonx" if watsonx_configured() else "keyword-fallback",
+        "text_model": GRANITE_MODEL if watsonx_configured() else None,
+        "vision_model": GRANITE_VISION_MODEL if watsonx_configured() else None,
+    }
 
 
 # ── Reports ────────────────────────────────────────────────────────────────────
@@ -527,8 +533,7 @@ def _compare_before_after(before_path: Optional[str], after_path: str, descripti
     import re
     import json as _json
     from app.triage import (
-        _get_watsonx_token, WATSONX_URL, WATSONX_PROJECT_ID, GRANITE_MODEL,
-        OLLAMA_URL, OLLAMA_MODEL,
+        watsonx_chat, OLLAMA_URL, OLLAMA_MODEL,
     )
     import requests as _req
 
@@ -564,32 +569,12 @@ def _compare_before_after(before_path: Optional[str], after_path: str, descripti
             return None
 
     # ── Try watsonx ──────────────────────────────────────────────────────────
-    token = _get_watsonx_token()
-    if token and WATSONX_PROJECT_ID and photos_b64:
-        content: list[dict] = [{"type": "text", "text": prompt_text}]
-        for b64 in photos_b64:
-            content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
-        payload = {
-            "model_id": GRANITE_MODEL,
-            "project_id": WATSONX_PROJECT_ID,
-            "messages": [{"role": "user", "content": content}],
-            "parameters": {"max_new_tokens": 150, "temperature": 0.1},
-        }
-        try:
-            resp = _req.post(
-                f"{WATSONX_URL}/ml/v1/text/chat?version=2024-05-31",
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json=payload,
-                timeout=30,
-            )
-            resp.raise_for_status()
-            raw = resp.json()["choices"][0]["message"]["content"]
-            result = _parse(raw)
-            if result:
-                logger.info("After-photo watsonx comparison: passed=%s", result.passed)
-                return result
-        except Exception as e:
-            logger.warning("Watsonx after-photo comparison failed: %s", e)
+    if photos_b64:
+        raw = watsonx_chat(prompt_text, photos_b64, max_tokens=150)
+        result = _parse(raw) if raw else None
+        if result:
+            logger.info("After-photo watsonx comparison: passed=%s", result.passed)
+            return result
 
     # ── Try Ollama ───────────────────────────────────────────────────────────
     if photos_b64:

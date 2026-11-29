@@ -3,6 +3,48 @@ import type { Report, WorkOrder, AreaAlert, AlertNotification } from './types';
 
 const api = axios.create({ baseURL: '' });
 
+// ── Auth ───────────────────────────────────────────────────────────────────
+
+export interface AuthSession {
+  token: string;
+  username: string;
+  role: 'agency_staff' | 'dispatcher' | 'admin';
+  agency: string | null;
+}
+
+const AUTH_KEY = 'civic_auth';
+
+export function getSession(): AuthSession | null {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY) ?? 'null'); } catch { return null; }
+}
+
+export function logout(): void {
+  localStorage.removeItem(AUTH_KEY);
+}
+
+export async function login(username: string, password: string): Promise<AuthSession> {
+  const body = new URLSearchParams({ username, password });
+  const { data } = await api.post('/auth/token', body);
+  const session: AuthSession = { token: data.access_token, username, role: data.role, agency: data.agency };
+  localStorage.setItem(AUTH_KEY, JSON.stringify(session));
+  return session;
+}
+
+api.interceptors.request.use((config) => {
+  const s = getSession();
+  if (s) config.headers.Authorization = `Bearer ${s.token}`;
+  return config;
+});
+
+api.interceptors.response.use(undefined, (err) => {
+  // Expired/invalid token: drop it so the dashboard shows the sign-in screen again.
+  if (err.response?.status === 401 && getSession()) {
+    logout();
+    window.dispatchEvent(new Event('civic-auth-expired'));
+  }
+  return Promise.reject(err);
+});
+
 // ── Reports ────────────────────────────────────────────────────────────────
 
 export async function getReports(params?: { status?: string; agency?: string }): Promise<Report[]> {

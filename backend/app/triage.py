@@ -10,6 +10,7 @@ import re
 import json
 import base64
 import logging
+import time
 from typing import Optional
 
 import requests
@@ -20,10 +21,13 @@ from app.models import Agency, Category, CATEGORY_AGENCY_MAP
 logger = logging.getLogger(__name__)
 
 # ── Watsonx / Granite config ─────────────────────────────────────────────────
-WATSONX_URL = os.getenv("WATSONX_URL", "")
+WATSONX_URL = os.getenv("WATSONX_URL", "https://us-south.ml.cloud.ibm.com").rstrip("/")
 WATSONX_API_KEY = os.getenv("WATSONX_API_KEY", "")
 WATSONX_PROJECT_ID = os.getenv("WATSONX_PROJECT_ID", "")
-GRANITE_MODEL = os.getenv("GRANITE_MODEL", "ibm/granite-3-2-8b-instruct")
+WATSONX_API_VERSION = os.getenv("WATSONX_API_VERSION", "2024-10-08")
+# Text-only model, and an image-capable model used whenever a photo is attached.
+GRANITE_MODEL = os.getenv("GRANITE_MODEL", "ibm/granite-3-3-8b-instruct")
+GRANITE_VISION_MODEL = os.getenv("GRANITE_VISION_MODEL", "meta-llama/llama-3-2-11b-vision-instruct")
 
 # Ollama (local) fallback
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -121,9 +125,19 @@ def _rule_based_triage(description: str) -> TriageResult:
 
 
 # ── Watsonx call ──────────────────────────────────────────────────────────────
+_token_cache: dict = {"token": None, "expires": 0.0}
+
+
+def watsonx_configured() -> bool:
+    return bool(WATSONX_API_KEY and WATSONX_PROJECT_ID)
+
+
 def _get_watsonx_token() -> Optional[str]:
+    """IBM Cloud IAM token, cached until shortly before it expires (~60 min)."""
     if not WATSONX_API_KEY:
         return None
+    if _token_cache["token"] and time.time() < _token_cache["expires"]:
+        return _token_cache["token"]
     try:
         resp = requests.post(
             "https://iam.cloud.ibm.com/identity/token",
@@ -131,43 +145,69 @@ def _get_watsonx_token() -> Optional[str]:
             timeout=10,
         )
         resp.raise_for_status()
-        return resp.json().get("access_token")
+        body = resp.json()
+        _token_cache["token"] = body.get("access_token")
+        _token_cache["expires"] = time.time() + int(body.get("expires_in", 3600)) - 300
+        return _token_cache["token"]
     except Exception as e:
         logger.warning("Could not obtain watsonx IAM token: %s", e)
         return None
 
 
-def _watsonx_triage(description: str, photo_b64: Optional[str]) -> Optional[dict]:
+def _image_mime(b64: str) -> str:
+    head = base64.b64decode(b64[:16] + "==")[:4] if b64 else b""
+    if head.startswith(b"\x89PNG"):
+        return "image/png"
+    if head.startswith(b"RIFF"):
+        return "image/webp"
+    return "image/jpeg"
+
+
+def watsonx_chat(prompt: str, images_b64: Optional[list[str]] = None, max_tokens: int = 300) -> Optional[str]:
+    """
+    Send one user turn (text + optional images) to the watsonx.ai chat API.
+    Uses GRANITE_VISION_MODEL when images are attached, GRANITE_MODEL otherwise.
+    Returns the assistant text, or None if watsonx is not configured or the call fails.
+    """
+    if not watsonx_configured():
+        return None
     token = _get_watsonx_token()
-    if not token or not WATSONX_PROJECT_ID:
+    if not token:
         return None
 
-    prompt = _build_prompt(description)
-    messages = [{"role": "user", "content": [{"type": "text", "text": prompt}]}]
-    if photo_b64:
-        messages[0]["content"].append(
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{photo_b64}"}}
-        )
-
+    content: list[dict] = [{"type": "text", "text": prompt}]
+    for b64 in images_b64 or []:
+        content.append({"type": "image_url", "image_url": {"url": f"data:{_image_mime(b64)};base64,{b64}"}})
+    model = GRANITE_VISION_MODEL if images_b64 else GRANITE_MODEL
     payload = {
-        "model_id": GRANITE_MODEL,
+        "model_id": model,
         "project_id": WATSONX_PROJECT_ID,
-        "messages": messages,
-        "parameters": {"max_new_tokens": 300, "temperature": 0.1},
+        "messages": [{"role": "user", "content": content}],
+        "max_tokens": max_tokens,
+        "temperature": 0.1,
     }
     try:
         resp = requests.post(
-            f"{WATSONX_URL}/ml/v1/text/chat?version=2024-05-31",
+            f"{WATSONX_URL}/ml/v1/text/chat?version={WATSONX_API_VERSION}",
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             json=payload,
-            timeout=30,
+            timeout=45,
         )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
-        return _parse_model_output(content)
+        if not resp.ok:
+            logger.warning("watsonx %s returned %s: %s", model, resp.status_code, resp.text[:300])
+            return None
+        return resp.json()["choices"][0]["message"]["content"]
     except Exception as e:
-        logger.warning("Watsonx triage failed: %s", e)
+        logger.warning("watsonx call to %s failed: %s", model, e)
         return None
+
+
+def _watsonx_triage(description: str, photo_b64: Optional[str]) -> Optional[dict]:
+    text = watsonx_chat(_build_prompt(description), [photo_b64] if photo_b64 else None)
+    if text is None and photo_b64:
+        # Vision model unavailable in this project/region: classify from text alone.
+        text = watsonx_chat(_build_prompt(description))
+    return _parse_model_output(text) if text else None
 
 
 # ── Ollama call ───────────────────────────────────────────────────────────────
@@ -242,14 +282,19 @@ def run_triage(description: str, photo_path: Optional[str] = None) -> TriageResu
         except Exception:
             pass
 
-    # Try AI
-    model_result = _watsonx_triage(description, photo_b64) or _ollama_triage(description, photo_b64)
+    # Try AI: watsonx → Ollama → keyword rules
+    provider = "watsonx"
+    model_result = _watsonx_triage(description, photo_b64)
+    if not model_result:
+        provider = "ollama"
+        model_result = _ollama_triage(description, photo_b64)
 
     if model_result:
         category_val = model_result["category"]
         confidence = model_result["confidence"]
         urgency = model_result["urgency"]
         reason = model_result["reason"]
+        logger.info("Triage via %s: %s (%.2f)", provider, category_val, confidence)
         # Safety override
         is_emergency = kw_emergency or urgency == "emergency"
         if is_emergency:
